@@ -87,37 +87,50 @@ for(const side of [-1,1]){
  for(let finger=0;finger<4;finger++){const f=new THREE.Mesh(new THREE.CapsuleGeometry(.018,.065,4,8),gloveMat);f.position.set(side*(.245+finger*.025),1.045,-.985);f.rotation.z=side*.18;cockpit.add(f);}
  const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.022,.055,4,8),gloveMat);thumb.position.set(side*.20,1.09,-.91);thumb.rotation.z=side*.8;cockpit.add(thumb);
 }
-const cockpitCam=new THREE.Object3D();cockpitCam.position.set(0,1.34,.48);car.add(cockpitCam);
+const cockpitCam=new THREE.Object3D();cockpitCam.position.set(0,1.31,.48);cockpitCam.rotation.x=-.035;car.add(cockpitCam);
 const externalCam=new THREE.Object3D();externalCam.position.set(4,3.1,7);car.add(externalCam);
 let carAssetLoaded=false;
 const formulaWheelMeshes=[],formulaSteeringMeshes=[];
-let audioContext=null,engineOsc=null,engineGain=null,engineFilter=null,brakeNoise=null,brakeGain=null,wheelSpin=0;
+let audioContext=null,engineOsc=null,engineOsc2=null,engineOsc3=null,engineGain=null,engineFilter=null,brakeNoise=null,brakeGain=null,windNoise=null,windGain=null,tireNoise=null,tireGain=null,shiftOsc=null,shiftGain=null,wheelSpin=0;
 
 function initRaceAudio(){
  if(audioContext)return;
  const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
  audioContext=new AudioCtx();
- engineOsc=audioContext.createOscillator();engineOsc.type='sawtooth';
- engineFilter=audioContext.createBiquadFilter();engineFilter.type='lowpass';engineFilter.frequency.value=520;
- engineGain=audioContext.createGain();engineGain.gain.value=.0001;
- engineOsc.connect(engineFilter).connect(engineGain).connect(audioContext.destination);engineOsc.start();
- const buffer=audioContext.createBuffer(1,audioContext.sampleRate*2,audioContext.sampleRate),data=buffer.getChannelData(0);
- for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.32;
- brakeNoise=audioContext.createBufferSource();brakeNoise.buffer=buffer;brakeNoise.loop=true;
- const brakeFilter=audioContext.createBiquadFilter();brakeFilter.type='bandpass';brakeFilter.frequency.value=1450;
- brakeGain=audioContext.createGain();brakeGain.gain.value=.0001;
- brakeNoise.connect(brakeFilter).connect(brakeGain).connect(audioContext.destination);brakeNoise.start();
+ const master=audioContext.createGain();master.gain.value=.72;master.connect(audioContext.destination);
+ const compressor=audioContext.createDynamicsCompressor();compressor.threshold.value=-18;compressor.knee.value=18;compressor.ratio.value=5;compressor.attack.value=.004;compressor.release.value=.12;compressor.connect(master);
+ engineFilter=audioContext.createBiquadFilter();engineFilter.type='lowpass';engineFilter.frequency.value=850;engineFilter.Q.value=1.2;engineFilter.connect(compressor);
+ engineGain=audioContext.createGain();engineGain.gain.value=.0001;engineGain.connect(engineFilter);
+ engineOsc=audioContext.createOscillator();engineOsc.type='sawtooth';engineOsc.connect(engineGain);engineOsc.start();
+ engineOsc2=audioContext.createOscillator();engineOsc2.type='square';const e2=audioContext.createGain();e2.gain.value=.22;engineOsc2.connect(e2).connect(engineGain);engineOsc2.start();
+ engineOsc3=audioContext.createOscillator();engineOsc3.type='triangle';const e3=audioContext.createGain();e3.gain.value=.35;engineOsc3.connect(e3).connect(engineGain);engineOsc3.start();
+ // Ruído filtrado de vento: cresce com a velocidade e dá sensação de cockpit aberto.
+ const noiseBuffer=audioContext.createBuffer(1,audioContext.sampleRate*2,audioContext.sampleRate),noiseData=noiseBuffer.getChannelData(0);
+ for(let i=0;i<noiseData.length;i++)noiseData[i]=(Math.random()*2-1)*.32;
+ windNoise=audioContext.createBufferSource();windNoise.buffer=noiseBuffer;windNoise.loop=true;
+ const windFilter=audioContext.createBiquadFilter();windFilter.type='bandpass';windFilter.frequency.value=720;windFilter.Q.value=.55;
+ windGain=audioContext.createGain();windGain.gain.value=.0001;windNoise.connect(windFilter).connect(windGain).connect(compressor);windNoise.start();
+ // Ruído de pneus/grip para acelerar, sair da linha ou escorregar.
+ tireNoise=audioContext.createBufferSource();tireNoise.buffer=noiseBuffer;tireNoise.loop=true;
+ const tireFilter=audioContext.createBiquadFilter();tireFilter.type='bandpass';tireFilter.frequency.value=1100;tireFilter.Q.value=.8;
+ tireGain=audioContext.createGain();tireGain.gain.value=.0001;tireNoise.connect(tireFilter).connect(tireGain).connect(compressor);tireNoise.start();
+ const brakeFilter=audioContext.createBiquadFilter();brakeFilter.type='bandpass';brakeFilter.frequency.value=1550;brakeFilter.Q.value=1.4;
+ brakeGain=audioContext.createGain();brakeGain.gain.value=.0001;brakeNoise=audioContext.createBufferSource();brakeNoise.buffer=noiseBuffer;brakeNoise.loop=true;brakeNoise.connect(brakeFilter).connect(brakeGain).connect(compressor);brakeNoise.start();
+ shiftOsc=audioContext.createOscillator();shiftOsc.type='square';shiftGain=audioContext.createGain();shiftGain.gain.value=.0001;shiftOsc.connect(shiftGain).connect(compressor);shiftOsc.start();
+ }
+function triggerShiftSound(){
+ if(!audioContext||!shiftOsc)return;const now=audioContext.currentTime;shiftOsc.frequency.cancelScheduledValues(now);shiftOsc.frequency.setValueAtTime(180,now);shiftOsc.frequency.exponentialRampToValueAtTime(70,now+.055);shiftGain.gain.cancelScheduledValues(now);shiftGain.gain.setValueAtTime(.16,now);shiftGain.gain.exponentialRampToValueAtTime(.0001,now+.09);
 }
-function updateRaceAudio(accelerating,braking){
+function updateRaceAudio(accelerating,braking,slipping=false){
  if(!audioContext||!engineOsc)return;
- const now=audioContext.currentTime,rpm=950+speed*37+(accelerating?800:0);
- engineOsc.frequency.setTargetAtTime(Math.max(18,rpm/60),now,.06);
- engineFilter.frequency.setTargetAtTime(700+rpm*.25,now,.08);
- engineGain.gain.setTargetAtTime(started&&!paused ? .075 : .0001,now,.08);
- brakeGain.gain.setTargetAtTime(braking&&speed>15 ? .055 : .0001,now,.05);
+ const now=audioContext.currentTime,rpm=950+speed*37+(accelerating?800:0),fundamental=Math.max(28,rpm/60);
+ engineOsc.frequency.setTargetAtTime(fundamental,now,.035);engineOsc2.frequency.setTargetAtTime(fundamental*2.01,now,.04);engineOsc3.frequency.setTargetAtTime(fundamental*.5,now,.05);
+ engineFilter.frequency.setTargetAtTime(620+rpm*.42,now,.08);engineGain.gain.setTargetAtTime(started&&!paused ? .065+Math.min(.04,speed/5000) : .0001,now,.08);
+ windGain.gain.setTargetAtTime(started&&!paused ? Math.min(.075,speed/4200) : .0001,now,.12);
+ brakeGain.gain.setTargetAtTime(braking&&speed>12 ? Math.min(.13,.035+speed/3200) : .0001,now,.05);
+ tireGain.gain.setTargetAtTime(started&&!paused&&slipping ? .055 : .0001,now,.06);
  if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
 }
-
 
 function createFormulaSpriteTexture(colorHex){
  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=192;
@@ -148,9 +161,19 @@ function createFormulaSpriteTexture(colorHex){
  ctx.restore();
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;return texture;
 }
+const wheelMotionVisuals=[];
+let wheelTexture=null;
+function createWheelTexture(){
+ const canvas=document.createElement('canvas');canvas.width=96;canvas.height=96;const ctx=canvas.getContext('2d');
+ ctx.clearRect(0,0,96,96);ctx.fillStyle='#050609';ctx.beginPath();ctx.roundRect(26,4,44,88,18);ctx.fill();ctx.fillStyle='#252d36';ctx.fillRect(38,12,20,72);ctx.fillStyle='#aab6c1';ctx.beginPath();ctx.arc(48,48,14,0,Math.PI*2);ctx.fill();ctx.fillStyle='#303944';ctx.beginPath();ctx.arc(48,48,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e3e8ec';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(48,35);ctx.lineTo(48,61);ctx.moveTo(35,48);ctx.lineTo(61,48);ctx.stroke();
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;return texture;
+}
 function buildFormulaSprite(target,paintHex=0xc91929){
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:createFormulaSpriteTexture(paintHex),transparent:true,depthWrite:false,depthTest:true}));
- sprite.scale.set(5.7,2.85,1);sprite.center.set(.5,.5);sprite.position.set(0,2.2,0);sprite.renderOrder=4;target.add(sprite);return sprite;
+ sprite.scale.set(5.7,2.85,1);sprite.center.set(.5,.5);sprite.position.set(0,2.2,0);sprite.renderOrder=4;target.add(sprite);
+ if(!wheelTexture)wheelTexture=createWheelTexture();
+ for(const side of [-1,1])for(const front of [false,true]){const wheel=new THREE.Sprite(new THREE.SpriteMaterial({map:wheelTexture,transparent:true,depthWrite:false,depthTest:true}));wheel.scale.set(.62,.62,1);wheel.position.set(side*1.95,2.2,front?-.42:.42);wheel.renderOrder=5;target.add(wheel);wheelMotionVisuals.push({sprite:wheel,owner:target,side,front,spin:0});}
+ return sprite;
 }
 function loadFormulaModel(){
  // Os carros de pista agora são sprites 2D detalhados; nenhuma carroceria/roda é criada em 3D.
@@ -276,10 +299,11 @@ document.querySelector('#onlineStart').onclick=()=>{
 };
 function drawMap(){let c=document.querySelector('#minimap').getContext('2d');c.clearRect(0,0,150,100);c.strokeStyle='#5c6572';c.lineWidth=5;c.beginPath();curve.getPoints(220).forEach((p,i)=>{let x=75+p.x*.48,y=50+p.z*.48;i?c.lineTo(x,y):c.moveTo(x,y)});c.closePath();c.stroke();let p=sampleTrackPoint(progress);c.fillStyle='#ff3b45';c.beginPath();c.arc(75+p.x*.48,50+p.z*.48,4,0,7);c.fill();}
 let last=performance.now();function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.04);last=now;
-if(lightsPhase==='red'&&!paused){lightsTimer+=dt;if(lightsTimer>=.82){lightsTimer=0;if(lightsCount<5){startLights[lightsCount].material.color.setHex(0xff1724);lightsCount++;}else{startLights.forEach(l=>l.material.color.setHex(0x260609));lightsPhase='go';lightsTimer=0;greenSignal.material.color.setHex(0x20ff62);greenGlow.intensity=35;}}}else if(lightsPhase==='go'&&!paused){lightsTimer+=dt;if(lightsTimer>=.9){lightsPhase='off';greenSignal.material.color.setHex(0x06230e);greenGlow.intensity=0;started=true;document.querySelector('#session').textContent='CORRIDA · 3 VOLTAS · '+(trackNames[selectedTrack]||'LAS VEGAS');}}if(started&&!paused&&!finished){elapsed+=dt;lapElapsed+=dt;const accel=keys.w||keys.arrowup||throttleTouch,brake=keys.s||keys.arrowdown||brakeTouch,left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;updateRaceAudio(accel,brake);speed=THREE.MathUtils.clamp(speed+(accel?38:0)*dt-(brake?105:0)*dt-(accel?0:5.5)*dt,0,350);const target=THREE.MathUtils.clamp((left?-1:0)+(right?1:0)+mouseSteer,-1,1);steer=THREE.MathUtils.damp(steer,target,5.2,dt);lateral=THREE.MathUtils.clamp(lateral+steer*(speed/3.6)*dt*.72,-13,13);const previous=progress;progress=safeTrackU(progress+(speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const p=trackPoint(progress,lateral),t=sampleTrackTangent(progress);heading=Math.atan2(-t.x,-t.z)+steer*.22;car.position.set(p.x,.08,p.z);car.rotation.y=heading;if(Math.abs(lateral)>8.3){speed=Math.max(45,speed-55*dt);document.querySelector('#session').textContent='FORA DA PISTA · PERDA DE ADERÊNCIA';}if(progress<previous){laps++;bestLap=Math.min(bestLap,lapElapsed);lapElapsed=0;document.querySelector('#lap').textContent=gameMode==='race'?Math.min(laps,TOTAL_LAPS)+'/3':laps+'/∞';if(gameMode==='race'&&laps>=TOTAL_LAPS){finished=true;speed=0;document.querySelector('#session').textContent='BANDEIRADA · '+elapsed.toFixed(2)+'s';if(socket?.connected&&onlineRoom?.status==='racing')socket.emit('race:finish-player',{totalTimeMs:Math.round(elapsed*1000),bestLapMs:Math.round(bestLap*1000)});}}if(socket?.connected&&onlineRoom?.status==='racing')socket.volatile.emit('player:state',{x:p.x,y:.08,z:p.z,rotation:heading,speed});
+if(lightsPhase==='red'&&!paused){lightsTimer+=dt;if(lightsTimer>=.82){lightsTimer=0;if(lightsCount<5){startLights[lightsCount].material.color.setHex(0xff1724);lightsCount++;}else{startLights.forEach(l=>l.material.color.setHex(0x260609));lightsPhase='go';lightsTimer=0;greenSignal.material.color.setHex(0x20ff62);greenGlow.intensity=35;}}}else if(lightsPhase==='go'&&!paused){lightsTimer+=dt;if(lightsTimer>=.9){lightsPhase='off';greenSignal.material.color.setHex(0x06230e);greenGlow.intensity=0;started=true;document.querySelector('#session').textContent='CORRIDA · 3 VOLTAS · '+(trackNames[selectedTrack]||'LAS VEGAS');}}if(started&&!paused&&!finished){elapsed+=dt;lapElapsed+=dt;const accel=keys.w||keys.arrowup||throttleTouch,brake=keys.s||keys.arrowdown||brakeTouch,left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;updateRaceAudio(accel,brake,Math.abs(lateral)>7.2);speed=THREE.MathUtils.clamp(speed+(accel?38:0)*dt-(brake?105:0)*dt-(accel?0:5.5)*dt,0,350);const target=THREE.MathUtils.clamp((left?-1:0)+(right?1:0)+mouseSteer,-1,1);steer=THREE.MathUtils.damp(steer,target,5.2,dt);lateral=THREE.MathUtils.clamp(lateral+steer*(speed/3.6)*dt*.72,-13,13);const previous=progress;progress=safeTrackU(progress+(speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const p=trackPoint(progress,lateral),t=sampleTrackTangent(progress);heading=Math.atan2(-t.x,-t.z)+steer*.22;car.position.set(p.x,.08,p.z);car.rotation.y=heading;if(Math.abs(lateral)>8.3){speed=Math.max(45,speed-55*dt);document.querySelector('#session').textContent='FORA DA PISTA · PERDA DE ADERÊNCIA';}if(progress<previous){laps++;bestLap=Math.min(bestLap,lapElapsed);lapElapsed=0;document.querySelector('#lap').textContent=gameMode==='race'?Math.min(laps,TOTAL_LAPS)+'/3':laps+'/∞';if(gameMode==='race'&&laps>=TOTAL_LAPS){finished=true;speed=0;document.querySelector('#session').textContent='BANDEIRADA · '+elapsed.toFixed(2)+'s';if(socket?.connected&&onlineRoom?.status==='racing')socket.emit('race:finish-player',{totalTimeMs:Math.round(elapsed*1000),bestLapMs:Math.round(bestLap*1000)});}}if(socket?.connected&&onlineRoom?.status==='racing')socket.volatile.emit('player:state',{x:p.x,y:.08,z:p.z,rotation:heading,speed});
 for(const ai of aiDrivers){if(ai.finished)continue;ai.speed=THREE.MathUtils.damp(ai.speed,ai.targetSpeed,1.25,dt);const old=ai.progress;ai.progress=safeTrackU(ai.progress+(ai.speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const ap=trackPoint(ai.progress,ai.gridOffset);ai.model.position.set(ap.x,.08,ap.z);const at=sampleTrackTangent(ai.progress);ai.model.rotation.y=Math.atan2(-at.x,-at.z);if(ai.progress<old)ai.laps++;if(gameMode==='race'&&ai.laps>=TOTAL_LAPS)ai.finished=true;}
-const shiftUp=[0,58,102,148,194,240,282,320],shiftDown=[0,0,48,88,132,178,222,264];if(speed>shiftUp[gear]&&gear<8)gear++;else if(gear>1&&speed<shiftDown[gear])gear--;}
-const playerSprite=car.userData.racingSprite;if(playerSprite)playerSprite.visible=external;cockpit.visible=!external;const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);steering.rotation.z=-steer*.72;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
+const shiftUp=[0,58,102,148,194,240,282,320],shiftDown=[0,0,48,88,132,178,222,264];const previousGear=gear;if(speed>shiftUp[gear]&&gear<8)gear++;else if(gear>1&&speed<shiftDown[gear])gear--;if(gear!==previousGear)triggerShiftSound();}
+for(const wheel of wheelMotionVisuals){const ownerSpeed=wheel.owner===car?speed:(aiDrivers.find(a=>a.model===wheel.owner)?.speed||0);wheel.spin+=ownerSpeed*dt*.045;wheel.sprite.material.rotation=wheel.spin+(wheel.front&&wheel.owner===car?steer*.08:0);wheel.sprite.visible=external;wheel.sprite.position.x=wheel.side*1.95+(wheel.front&&wheel.owner===car?steer*.12:0);}
+const playerSprite=car.userData.racingSprite;if(playerSprite)playerSprite.visible=external;cockpit.visible=!external;const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);steering.rotation.z=THREE.MathUtils.damp(steering.rotation.z,-steer*.92,12,dt);steering.rotation.x=.22+Math.abs(steer)*.035;cockpit.position.y=(started&&!paused)?Math.sin(now*.045)*Math.min(.012,.003+speed/42000):0;cockpit.rotation.z=(started&&!paused)?Math.sin(now*.06)*Math.min(.008,.001+speed/50000):0;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
 displayCtx.fillStyle='#06101c';displayCtx.fillRect(0,0,512,256);displayCtx.fillStyle='#42e6ff';displayCtx.font='bold 86px Arial';displayCtx.fillText(String(Math.round(speed)),24,112);displayCtx.fillStyle='#f4f7ff';displayCtx.font='bold 32px Arial';displayCtx.fillText('KM/H',28,158);displayCtx.fillStyle='#ffcf39';displayCtx.font='bold 58px Arial';displayCtx.fillText((started?gear:'N')+'ª',340,150);displayCtx.fillStyle='#d8e3f0';displayCtx.font='bold 22px Arial';displayCtx.fillText('RPM '+Math.round(950+speed*37+(keys.w||throttleTouch?800:0)),28,215);displayTexture.needsUpdate=true;document.querySelector('.mapLabel').textContent='CIRCUITO '+(trackNames[selectedTrack]||'LAS VEGAS');document.querySelector('#position').textContent=1+aiDrivers.filter(a=>(a.laps+a.progress)>(laps+progress)).length;drawMap();renderer.render(scene,camera);}
 requestAnimationFrame(animate);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});

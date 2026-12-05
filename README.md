@@ -1,6 +1,6 @@
 # Formula Brasil 1
 
-Jogo de corrida para navegador com pista em Three.js e carros representados por sprites 2D detalhados (sem modelos 3D de veículos). Frontend Three.js/Vite no Netlify, servidor Node.js/Socket.IO no Render e PostgreSQL no Neon.
+Jogo de corrida para navegador com pista em Three.js e carros representados por sprites 2D detalhados (sem modelos 3D de veículos), cockpit em primeira pessoa com volante e rodas animados, e áudio dinâmico de motor, vento, pneus, freio e câmbio. Frontend Three.js/Vite no Netlify, servidor Node.js/Socket.IO no Render e PostgreSQL no Neon.
 
 ## Netlify
 Build: `npm install && npm run build`; publish: `dist`. Defina `VITE_SERVER_URL` com a URL HTTPS do Render.
