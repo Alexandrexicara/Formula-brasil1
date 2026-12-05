@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { io } from 'socket.io-client';
 import './style.css';
 
@@ -93,29 +92,7 @@ const externalCam=new THREE.Object3D();externalCam.position.set(4,3.1,7);car.add
 let carAssetLoaded=false;
 const formulaWheelMeshes=[],formulaSteeringMeshes=[];
 let audioContext=null,engineOsc=null,engineGain=null,engineFilter=null,brakeNoise=null,brakeGain=null,wheelSpin=0;
-const carAssetUrls=[
- 'https://models.vinish.dev/racing/formula-racer.glb',
- 'https://tevy.dev/models/formula-car/v1/lod0.glb'
-];
-function fitFormulaModel(root){
- const bounds=new THREE.Box3().setFromObject(root),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
- const scale=5.25/Math.max(size.z,size.x);
- root.scale.setScalar(scale);
- root.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
- root.rotation.y=Math.PI; // os modelos do pacote têm o bico no +Z; o carro do jogo aponta para -Z.
- root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material=o.material.clone();o.material.roughness=Math.min(.82,Math.max(.2,o.material.roughness??.45));}}});
-}
-function attachFormulaModel(target,template){
- const visual=template.clone(true);
- visual.traverse(o=>{
-  if(!o.isMesh)return;
-  if(o.material)o.material=o.material.clone();
-  const nm=(o.name||'').toLowerCase();
-  if(/wheel|tyre|tire|rim/.test(nm))formulaWheelMeshes.push({mesh:o,owner:target,front:/front|fl|fr/.test(nm),baseX:o.rotation.x,baseY:o.rotation.y});
-  if(/steering[_ -]?wheel/.test(nm))formulaSteeringMeshes.push({mesh:o,owner:target,baseZ:o.rotation.z});
- });
- target.add(visual);return visual;
-}
+
 function initRaceAudio(){
  if(audioContext)return;
  const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
@@ -141,46 +118,47 @@ function updateRaceAudio(accelerating,braking){
  if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
 }
 
-function buildProceduralFormulaCar(target,paint=red){
- const group=new THREE.Group();target.add(group);
- const carbonFiber=new THREE.MeshStandardMaterial({color:0x10151d,metalness:.72,roughness:.25});
- const bodyPaint=paint.clone();
- const body=(geometry,material,x,y,z)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
- body(new THREE.BoxGeometry(1.45,.38,2.65),bodyPaint,0,.55,.05);
- body(new THREE.BoxGeometry(.72,.22,2.25),carbonFiber,0,.72,-.02);
- const nose=body(new THREE.CylinderGeometry(.08,.46,2.05,8),bodyPaint,0,.58,-1.82);nose.rotation.x=-Math.PI/2;
- body(new THREE.BoxGeometry(2.15,.12,.42),carbonFiber,0,.42,-2.75);
- body(new THREE.BoxGeometry(2.2,.16,.35),bodyPaint,0,.42,1.42);
- body(new THREE.BoxGeometry(2.7,.13,.48),carbonFiber,0,.95,1.78);
- for(const x of [-.92,.92]){
-  body(new THREE.BoxGeometry(.16,.48,1.35),carbonFiber,x,.56,-.05);
-  for(const z of [-1.35,1.25]){
-   const tire=body(new THREE.CylinderGeometry(.43,.43,.28,24),new THREE.MeshStandardMaterial({color:0x08090b,roughness:.94}),x,.42,z);
-   tire.rotation.z=Math.PI/2;
-   const rim=body(new THREE.CylinderGeometry(.22,.22,.3,20),new THREE.MeshStandardMaterial({color:0x929aa4,metalness:.8,roughness:.25}),x,.42,z);rim.rotation.z=Math.PI/2;
-   formulaWheelMeshes.push({mesh:tire,owner:target,front:z<0,baseX:tire.rotation.x,baseY:tire.rotation.y,procedural:true});
-   formulaWheelMeshes.push({mesh:rim,owner:target,front:z<0,baseX:rim.rotation.x,baseY:rim.rotation.y,procedural:true});
-  }
- }
- const halo=new THREE.Mesh(new THREE.TorusGeometry(.55,.055,10,28,Math.PI*1.55),new THREE.MeshStandardMaterial({color:0xffc928,metalness:.5,roughness:.3}));
- halo.position.set(0,1.22,.12);halo.rotation.z=Math.PI;group.add(halo);
- body(new THREE.BoxGeometry(.42,.28,.55),carbonFiber,0,.96,.12);
- const wheel=new THREE.Mesh(new THREE.TorusGeometry(.24,.035,10,28),carbonFiber);wheel.position.set(0,1.05,-.52);wheel.rotation.x=.25;group.add(wheel);
- formulaSteeringMeshes.push({mesh:wheel,owner:target,baseZ:wheel.rotation.z});
- return group;
+
+function createFormulaSpriteTexture(colorHex){
+ const canvas=document.createElement('canvas');canvas.width=384;canvas.height=192;
+ const ctx=canvas.getContext('2d');
+ const color='#'+colorHex.toString(16).padStart(6,'0');
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ // sombra suave para dar volume ao sprite sem usar uma malha 3D.
+ ctx.save();ctx.filter='blur(10px)';ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.ellipse(192,104,142,38,0,0,Math.PI*2);ctx.fill();ctx.restore();
+ ctx.save();ctx.translate(192,92);
+ // pneus slick com brilho lateral.
+ for(const x of [-102,102]) for(const y of [-47,47]){ctx.fillStyle='#080a0d';ctx.beginPath();ctx.roundRect(x-18,y-30,36,60,12);ctx.fill();ctx.fillStyle='#313840';ctx.fillRect(x-8,y-22,16,44);ctx.fillStyle='rgba(255,255,255,.16)';ctx.fillRect(x-5,y-18,5,36);}
+ // asas dianteira e traseira.
+ const carbon=ctx.createLinearGradient(0,-80,0,-55);carbon.addColorStop(0,'#e9eef2');carbon.addColorStop(.16,'#394552');carbon.addColorStop(.5,'#10151c');carbon.addColorStop(1,'#05070a');
+ ctx.fillStyle=carbon;ctx.beginPath();ctx.roundRect(-136,-84,272,18,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.28)';ctx.fillRect(-121,-81,242,2);
+ ctx.fillStyle='#121820';ctx.beginPath();ctx.roundRect(-150,67,300,16,6);ctx.fill();ctx.fillStyle=color;ctx.fillRect(-120,71,240,4);
+ // carroceria central com pintura metalizada.
+ const paint=ctx.createLinearGradient(-70,0,70,0);paint.addColorStop(0,'#160b10');paint.addColorStop(.18,color);paint.addColorStop(.5,'#ffffff');paint.addColorStop(.64,color);paint.addColorStop(1,'#12090d');
+ ctx.fillStyle=paint;ctx.beginPath();ctx.moveTo(-47,70);ctx.lineTo(-35,-12);ctx.lineTo(-18,-66);ctx.quadraticCurveTo(0,-84,18,-66);ctx.lineTo(35,-12);ctx.lineTo(47,70);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.42)';ctx.lineWidth=2;ctx.stroke();
+ // faixa nacional estilizada e detalhes aerodinâmicos.
+ ctx.fillStyle='#f3f5f7';ctx.beginPath();ctx.moveTo(-8,-70);ctx.lineTo(8,-70);ctx.lineTo(21,65);ctx.lineTo(-21,65);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#1b7bd0';ctx.fillRect(-13,-30,26,8);ctx.fillStyle='#28a957';ctx.fillRect(-15,-18,30,8);ctx.fillStyle='#e4b62b';ctx.fillRect(-16,-6,32,7);
+ // cockpit, halo e capacete.
+ ctx.fillStyle='#05080c';ctx.beginPath();ctx.ellipse(0,18,23,31,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c928';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,15,25,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+ ctx.fillStyle='#18222d';ctx.beginPath();ctx.ellipse(0,13,11,16,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#6ee6ff';ctx.beginPath();ctx.ellipse(0,10,8,6,0,0,Math.PI*2);ctx.fill();
+ // difusor, rebites e pequenas luzes para aparência de sprite premium.
+ ctx.fillStyle='#080b0f';ctx.fillRect(-28,53,56,12);for(const x of [-24,-15,15,24]){ctx.fillStyle='#dce3ea';ctx.beginPath();ctx.arc(x,59,2,0,Math.PI*2);ctx.fill();}
+ ctx.restore();
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;return texture;
+}
+function buildFormulaSprite(target,paintHex=0xc91929){
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:createFormulaSpriteTexture(paintHex),transparent:true,depthWrite:false,depthTest:true}));
+ sprite.scale.set(5.7,2.85,1);sprite.center.set(.5,.5);sprite.position.set(0,2.2,0);sprite.renderOrder=4;target.add(sprite);return sprite;
 }
 function loadFormulaModel(){
- // Carro completo do piloto: carroceria, rodas, asas, halo e cockpit funcional.
- // A câmera interna continua no cockpit; a câmera externa agora mostra o carro inteiro.
- buildProceduralFormulaCar(car,red);
- // Cada adversário recebe pintura própria e carroceria independente.
- aiDrivers.forEach((ai,index)=>{
-  const paint=new THREE.MeshStandardMaterial({color:aiColors[index%aiColors.length],metalness:.58,roughness:.3});
-  buildProceduralFormulaCar(ai.model,paint);
- });
+ // Os carros de pista agora são sprites 2D detalhados; nenhuma carroceria/roda é criada em 3D.
+ const playerSprite=buildFormulaSprite(car,0xc91929);car.userData.racingSprite=playerSprite;
+ aiDrivers.forEach((ai,index)=>{const sprite=buildFormulaSprite(ai.model,aiColors[index%aiColors.length]);ai.model.userData.racingSprite=sprite;});
  carAssetLoaded=true;
  const status=document.querySelector('#loading');if(status)status.style.display='none';
- console.info('Carro completo do piloto e cinco carros de IA construídos em 3D.');
+ console.info('Sprites 2D realistas carregados para o piloto e cinco carros de IA.');
 }
 let speed=0,steer=0,heading=0,progress=.02,started=false,paused=false,external=false,elapsed=0,gear=1,laps=0,lapElapsed=0,bestLap=Infinity,lateral=0,finished=false,gameMode='practice';
 let mouseSteer=0,throttleTouch=false,brakeTouch=false,mouseSteerActive=false;
@@ -301,7 +279,7 @@ let last=performance.now();function animate(now){requestAnimationFrame(animate);
 if(lightsPhase==='red'&&!paused){lightsTimer+=dt;if(lightsTimer>=.82){lightsTimer=0;if(lightsCount<5){startLights[lightsCount].material.color.setHex(0xff1724);lightsCount++;}else{startLights.forEach(l=>l.material.color.setHex(0x260609));lightsPhase='go';lightsTimer=0;greenSignal.material.color.setHex(0x20ff62);greenGlow.intensity=35;}}}else if(lightsPhase==='go'&&!paused){lightsTimer+=dt;if(lightsTimer>=.9){lightsPhase='off';greenSignal.material.color.setHex(0x06230e);greenGlow.intensity=0;started=true;document.querySelector('#session').textContent='CORRIDA · 3 VOLTAS · '+(trackNames[selectedTrack]||'LAS VEGAS');}}if(started&&!paused&&!finished){elapsed+=dt;lapElapsed+=dt;const accel=keys.w||keys.arrowup||throttleTouch,brake=keys.s||keys.arrowdown||brakeTouch,left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;updateRaceAudio(accel,brake);speed=THREE.MathUtils.clamp(speed+(accel?38:0)*dt-(brake?105:0)*dt-(accel?0:5.5)*dt,0,350);const target=THREE.MathUtils.clamp((left?-1:0)+(right?1:0)+mouseSteer,-1,1);steer=THREE.MathUtils.damp(steer,target,5.2,dt);lateral=THREE.MathUtils.clamp(lateral+steer*(speed/3.6)*dt*.72,-13,13);const previous=progress;progress=safeTrackU(progress+(speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const p=trackPoint(progress,lateral),t=sampleTrackTangent(progress);heading=Math.atan2(-t.x,-t.z)+steer*.22;car.position.set(p.x,.08,p.z);car.rotation.y=heading;if(Math.abs(lateral)>8.3){speed=Math.max(45,speed-55*dt);document.querySelector('#session').textContent='FORA DA PISTA · PERDA DE ADERÊNCIA';}if(progress<previous){laps++;bestLap=Math.min(bestLap,lapElapsed);lapElapsed=0;document.querySelector('#lap').textContent=gameMode==='race'?Math.min(laps,TOTAL_LAPS)+'/3':laps+'/∞';if(gameMode==='race'&&laps>=TOTAL_LAPS){finished=true;speed=0;document.querySelector('#session').textContent='BANDEIRADA · '+elapsed.toFixed(2)+'s';if(socket?.connected&&onlineRoom?.status==='racing')socket.emit('race:finish-player',{totalTimeMs:Math.round(elapsed*1000),bestLapMs:Math.round(bestLap*1000)});}}if(socket?.connected&&onlineRoom?.status==='racing')socket.volatile.emit('player:state',{x:p.x,y:.08,z:p.z,rotation:heading,speed});
 for(const ai of aiDrivers){if(ai.finished)continue;ai.speed=THREE.MathUtils.damp(ai.speed,ai.targetSpeed,1.25,dt);const old=ai.progress;ai.progress=safeTrackU(ai.progress+(ai.speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const ap=trackPoint(ai.progress,ai.gridOffset);ai.model.position.set(ap.x,.08,ap.z);const at=sampleTrackTangent(ai.progress);ai.model.rotation.y=Math.atan2(-at.x,-at.z);if(ai.progress<old)ai.laps++;if(gameMode==='race'&&ai.laps>=TOTAL_LAPS)ai.finished=true;}
 const shiftUp=[0,58,102,148,194,240,282,320],shiftDown=[0,0,48,88,132,178,222,264];if(speed>shiftUp[gear]&&gear<8)gear++;else if(gear>1&&speed<shiftDown[gear])gear--;}
-const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);wheelSpin+=speed*dt*.075;for(const w of formulaWheelMeshes){w.mesh.rotation.x=w.baseX+wheelSpin;if(w.front){let wheelSteer=0;if(w.owner===car)wheelSteer=steer;else{const ai=aiDrivers.find(a=>a.model===w.owner);if(ai){const t0=sampleTrackTangent(ai.progress),t1=sampleTrackTangent(ai.progress+.003),h0=Math.atan2(-t0.x,-t0.z),h1=Math.atan2(-t1.x,-t1.z);wheelSteer=THREE.MathUtils.clamp(Math.atan2(Math.sin(h1-h0),Math.cos(h1-h0))*6,-.38,.38);}}w.mesh.rotation.y=w.baseY-wheelSteer*.35;}}for(const w of formulaSteeringMeshes)if(w.owner===car)w.mesh.rotation.z=w.baseZ-steer*.65;steering.rotation.z=-steer*.72;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
+const playerSprite=car.userData.racingSprite;if(playerSprite)playerSprite.visible=external;cockpit.visible=!external;const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);steering.rotation.z=-steer*.72;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
 displayCtx.fillStyle='#06101c';displayCtx.fillRect(0,0,512,256);displayCtx.fillStyle='#42e6ff';displayCtx.font='bold 86px Arial';displayCtx.fillText(String(Math.round(speed)),24,112);displayCtx.fillStyle='#f4f7ff';displayCtx.font='bold 32px Arial';displayCtx.fillText('KM/H',28,158);displayCtx.fillStyle='#ffcf39';displayCtx.font='bold 58px Arial';displayCtx.fillText((started?gear:'N')+'ª',340,150);displayCtx.fillStyle='#d8e3f0';displayCtx.font='bold 22px Arial';displayCtx.fillText('RPM '+Math.round(950+speed*37+(keys.w||throttleTouch?800:0)),28,215);displayTexture.needsUpdate=true;document.querySelector('.mapLabel').textContent='CIRCUITO '+(trackNames[selectedTrack]||'LAS VEGAS');document.querySelector('#position').textContent=1+aiDrivers.filter(a=>(a.laps+a.progress)>(laps+progress)).length;drawMap();renderer.render(scene,camera);}
 requestAnimationFrame(animate);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
