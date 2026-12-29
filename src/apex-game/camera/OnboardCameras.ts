@@ -5,7 +5,10 @@ import type { CarState } from '../core/types';
 import { CamPose, FLIP_Y, KMH300, UP, X_AXIS, Z_AXIS, noise1 } from './CamPose';
 
 const TCAM_LOCAL = new THREE.Vector3(0, 0.98, -0.55);
-const EYE_LOCAL = new THREE.Vector3(0, 0.78, -0.35);
+// Place the eye slightly higher and farther forward than the helmet pivot. This
+// clears the cockpit rim/halo from the central road view while keeping the wheel
+// and gloved hands visible along the lower edge of the frame.
+const EYE_LOCAL = new THREE.Vector3(0, 0.86, -0.02);
 const NOSE_LOCAL = new THREE.Vector3(0, 0.32, 2.35);
 
 const _off = new THREE.Vector3();
@@ -101,7 +104,9 @@ export class CockpitCamera {
     pose.quaternion.multiply(_q.setFromAxisAngle(Z_AXIS, this.leanRoll + vib * 0.5 * noise1(this.t, 8.3)));
 
     const speedT = clamp(car.speedAbs / KMH300, 0, 1);
-    pose.fov = baseFov + 8 + 7 * speedT;
+    // A restrained speed FOV keeps the road readable and avoids making the
+    // cockpit feel oversized at the default 70° camera setting.
+    pose.fov = baseFov + 2 + 5 * speedT;
   }
 }
 

@@ -354,6 +354,16 @@ class Game {
     this.aiCarIds = [];
   }
 
+  private failSessionStart(token: number, error: unknown): void {
+    if (token !== this.sessionToken) return;
+    console.error('[Apex Formula] Failed to start session:', error);
+    this.input.setDrivingEnabled(false);
+    this.teardownSession();
+    this.render.setMenuMode(true);
+    this.enterMenu('menu');
+    this.ui.notify('A corrida não iniciou. Tente novamente ou escolha outra pista.', 'penalty', 7);
+  }
+
   private finishSession(results: SessionResults): void {
     if (!this.world) return;
     this.pendingResults = results;
@@ -417,7 +427,10 @@ class Game {
     events.emit('ui:command', cmd);
     switch (cmd.type) {
       case 'start-session':
-        void this.startSession(cmd.config);
+        {
+          const token = this.sessionToken + 1;
+          void this.startSession(cmd.config).catch((error: unknown) => this.failSessionStart(token, error));
+        }
         break;
       case 'ready':
         if (this.phase === 'pre-session' && this.race) {
@@ -432,19 +445,23 @@ class Game {
         this.pause(false);
         break;
       case 'restart-session':
-        if (this.lastConfig) void this.startSession(this.lastConfig);
+        if (this.lastConfig) {
+          const token = this.sessionToken + 1;
+          void this.startSession(this.lastConfig).catch((error: unknown) => this.failSessionStart(token, error));
+        }
         break;
       case 'quit-to-menu':
         this.quitToMenu();
         break;
       case 'next-session':
         if (this.lastConfig && this.pendingResults) {
+          const token = this.sessionToken + 1;
           void this.startSession({
             ...this.lastConfig,
             sessionType: 'race',
             gridOrder: 'qualifying',
             gridDriverIds: this.pendingResults.gridDriverIds,
-          });
+          }).catch((error: unknown) => this.failSessionStart(token, error));
         }
         break;
       case 'skip-to-end':
