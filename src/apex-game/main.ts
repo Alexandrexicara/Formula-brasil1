@@ -113,11 +113,10 @@ class Game {
     window.addEventListener('resize', () => this.onResize());
     this.onResize();
 
-    const unlock = () => {
-      void this.audio.resume();
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
+    // Browsers can reject the first AudioContext.resume() (e.g. a transient
+    // policy/focus race). Keep retrying on real user gestures instead of
+    // permanently removing the only unlock handlers after that first attempt.
+    const unlock = () => void this.audio.resume();
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
 

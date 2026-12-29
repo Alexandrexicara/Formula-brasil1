@@ -79,6 +79,10 @@ export class AudioSystem implements IAudioSystem {
   private readonly onVisibility = (): void => {
     this.hidden = typeof document !== 'undefined' && document.hidden;
     this.applyMute();
+    // Chromium may suspend Web Audio while a tab is backgrounded. Attempt to
+    // restore it on return; if the browser still requires a gesture, Game's
+    // persistent pointer/keyboard handlers retry when the user interacts.
+    if (!this.hidden) void this.resume();
   };
 
   constructor() {
