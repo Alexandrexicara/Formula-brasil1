@@ -23,6 +23,10 @@ Projeto `formula-brasil1`, banco `formula_br1`. Tabelas criadas: players, races,
 ## Multiplayer
 Socket.IO com autenticação JWT, salas com até 20 pilotos, largada após 30 segundos ou ao preencher o grid, corridas de 10 minutos e transmissão de estado entre participantes.
 
+## Modelo 3D do carro
+
+O renderizador já não usa os sprites 2D antigos. O carro provisório atual é uma malha 3D local; quando o modelo final estiver pronto, coloque o ficheiro GLB em `public/assets/formula-brasil1-f1.glb`. O carregador Three.js normaliza o tamanho e o posicionamento no chão. O GLB deve estar em Y-up, com o nariz do carro apontado para o eixo local -Z. O mesmo asset é carregado para o carro do jogador, os carros de IA e os pilotos remotos; o cockpit e os controlos continuam independentes.
+
 ## Controles
 W/↑ acelera; S/↓ freia; A/D ou setas direcionam; C alterna cockpit/externa; Esc pausa.
 

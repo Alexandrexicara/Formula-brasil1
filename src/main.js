@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { io } from 'socket.io-client';
 import './style.css';
+import { createCarVisualGroup, steerFrontWheels } from './car-model.js';
 
 const bugEvents=[];
 function recordBug(type,message,source=''){
@@ -89,7 +90,6 @@ for(const side of [-1,1]){
 }
 const cockpitCam=new THREE.Object3D();cockpitCam.position.set(0,1.31,.48);cockpitCam.rotation.x=-.035;car.add(cockpitCam);
 const externalCam=new THREE.Object3D();externalCam.position.set(4,3.1,7);car.add(externalCam);
-let carAssetLoaded=false;
 const formulaWheelMeshes=[],formulaSteeringMeshes=[];
 let audioContext=null,engineOsc=null,engineOsc2=null,engineOsc3=null,engineGain=null,engineFilter=null,brakeNoise=null,brakeGain=null,windNoise=null,windGain=null,tireNoise=null,tireGain=null,shiftOsc=null,shiftGain=null,wheelSpin=0;
 
@@ -132,56 +132,15 @@ function updateRaceAudio(accelerating,braking,slipping=false){
  if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
 }
 
-function createFormulaSpriteTexture(colorHex){
- const canvas=document.createElement('canvas');canvas.width=384;canvas.height=192;
- const ctx=canvas.getContext('2d');
- const color='#'+colorHex.toString(16).padStart(6,'0');
- ctx.clearRect(0,0,canvas.width,canvas.height);
- // sombra suave para dar volume ao sprite sem usar uma malha 3D.
- ctx.save();ctx.filter='blur(10px)';ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.ellipse(192,104,142,38,0,0,Math.PI*2);ctx.fill();ctx.restore();
- ctx.save();ctx.translate(192,92);
- // pneus slick com brilho lateral.
- for(const x of [-102,102]) for(const y of [-47,47]){ctx.fillStyle='#080a0d';ctx.beginPath();ctx.roundRect(x-18,y-30,36,60,12);ctx.fill();ctx.fillStyle='#313840';ctx.fillRect(x-8,y-22,16,44);ctx.fillStyle='rgba(255,255,255,.16)';ctx.fillRect(x-5,y-18,5,36);}
- // asas dianteira e traseira.
- const carbon=ctx.createLinearGradient(0,-80,0,-55);carbon.addColorStop(0,'#e9eef2');carbon.addColorStop(.16,'#394552');carbon.addColorStop(.5,'#10151c');carbon.addColorStop(1,'#05070a');
- ctx.fillStyle=carbon;ctx.beginPath();ctx.roundRect(-136,-84,272,18,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.28)';ctx.fillRect(-121,-81,242,2);
- ctx.fillStyle='#121820';ctx.beginPath();ctx.roundRect(-150,67,300,16,6);ctx.fill();ctx.fillStyle=color;ctx.fillRect(-120,71,240,4);
- // carroceria central com pintura metalizada.
- const paint=ctx.createLinearGradient(-70,0,70,0);paint.addColorStop(0,'#160b10');paint.addColorStop(.18,color);paint.addColorStop(.5,'#ffffff');paint.addColorStop(.64,color);paint.addColorStop(1,'#12090d');
- ctx.fillStyle=paint;ctx.beginPath();ctx.moveTo(-47,70);ctx.lineTo(-35,-12);ctx.lineTo(-18,-66);ctx.quadraticCurveTo(0,-84,18,-66);ctx.lineTo(35,-12);ctx.lineTo(47,70);ctx.closePath();ctx.fill();
- ctx.strokeStyle='rgba(255,255,255,.42)';ctx.lineWidth=2;ctx.stroke();
- // faixa nacional estilizada e detalhes aerodinâmicos.
- ctx.fillStyle='#f3f5f7';ctx.beginPath();ctx.moveTo(-8,-70);ctx.lineTo(8,-70);ctx.lineTo(21,65);ctx.lineTo(-21,65);ctx.closePath();ctx.fill();
- ctx.fillStyle='#1b7bd0';ctx.fillRect(-13,-30,26,8);ctx.fillStyle='#28a957';ctx.fillRect(-15,-18,30,8);ctx.fillStyle='#e4b62b';ctx.fillRect(-16,-6,32,7);
- // cockpit, halo e capacete.
- ctx.fillStyle='#05080c';ctx.beginPath();ctx.ellipse(0,18,23,31,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f6c928';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,15,25,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
- ctx.fillStyle='#18222d';ctx.beginPath();ctx.ellipse(0,13,11,16,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#6ee6ff';ctx.beginPath();ctx.ellipse(0,10,8,6,0,0,Math.PI*2);ctx.fill();
- // difusor, rebites e pequenas luzes para aparência de sprite premium.
- ctx.fillStyle='#080b0f';ctx.fillRect(-28,53,56,12);for(const x of [-24,-15,15,24]){ctx.fillStyle='#dce3ea';ctx.beginPath();ctx.arc(x,59,2,0,Math.PI*2);ctx.fill();}
- ctx.restore();
- const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;return texture;
-}
-const wheelMotionVisuals=[];
-let wheelTexture=null;
-function createWheelTexture(){
- const canvas=document.createElement('canvas');canvas.width=96;canvas.height=96;const ctx=canvas.getContext('2d');
- ctx.clearRect(0,0,96,96);ctx.fillStyle='#050609';ctx.beginPath();ctx.roundRect(26,4,44,88,18);ctx.fill();ctx.fillStyle='#252d36';ctx.fillRect(38,12,20,72);ctx.fillStyle='#aab6c1';ctx.beginPath();ctx.arc(48,48,14,0,Math.PI*2);ctx.fill();ctx.fillStyle='#303944';ctx.beginPath();ctx.arc(48,48,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e3e8ec';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(48,35);ctx.lineTo(48,61);ctx.moveTo(35,48);ctx.lineTo(61,48);ctx.stroke();
- const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;return texture;
-}
-function buildFormulaSprite(target,paintHex=0xc91929){
- const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:createFormulaSpriteTexture(paintHex),transparent:true,depthWrite:false,depthTest:true}));
- sprite.scale.set(5.7,2.85,1);sprite.center.set(.5,.5);sprite.position.set(0,2.2,0);sprite.renderOrder=4;target.add(sprite);
- if(!wheelTexture)wheelTexture=createWheelTexture();
- for(const side of [-1,1])for(const front of [false,true]){const wheel=new THREE.Sprite(new THREE.SpriteMaterial({map:wheelTexture,transparent:true,depthWrite:false,depthTest:true}));wheel.scale.set(.62,.62,1);wheel.position.set(side*1.95,2.2,front?-.42:.42);wheel.renderOrder=5;target.add(wheel);wheelMotionVisuals.push({sprite:wheel,owner:target,side,front,spin:0});}
- return sprite;
-}
+const carVisual=createCarVisualGroup(0xc91929,(message)=>console.info(message));
 function loadFormulaModel(){
- // Os carros de pista agora são sprites 2D detalhados; nenhuma carroceria/roda é criada em 3D.
- const playerSprite=buildFormulaSprite(car,0xc91929);car.userData.racingSprite=playerSprite;
- aiDrivers.forEach((ai,index)=>{const sprite=buildFormulaSprite(ai.model,aiColors[index%aiColors.length]);ai.model.userData.racingSprite=sprite;});
- carAssetLoaded=true;
+ car.add(carVisual);
+ aiDrivers.forEach((ai,index)=>{
+  ai.visual=createCarVisualGroup(aiColors[index%aiColors.length]);
+  ai.model.add(ai.visual);
+ });
  const status=document.querySelector('#loading');if(status)status.style.display='none';
- console.info('Sprites 2D realistas carregados para o piloto e cinco carros de IA.');
+ console.info('Carros 3D preparados; GLB Tripo será usado quando estiver em /assets/formula-brasil1-f1.glb.');
 }
 let speed=0,steer=0,heading=0,progress=.02,started=false,paused=false,external=false,elapsed=0,gear=1,laps=0,lapElapsed=0,bestLap=Infinity,lateral=0,finished=false,gameMode='practice';
 let mouseSteer=0,throttleTouch=false,brakeTouch=false,mouseSteerActive=false;
@@ -193,7 +152,7 @@ const onlineStatus=document.querySelector('#onlineStatus');
 const serverUrl=import.meta.env.VITE_SERVER_URL;
 let socket=null,onlineRoom=null,authToken=localStorage.getItem('formulaBr1Token')||'',authMode='login';
 const remoteCars=new Map();
-function addRemote(id,name){if(remoteCars.has(id))return;const model=car.clone(true);model.scale.setScalar(.98);model.traverse(o=>{if(o.isLight)o.visible=false;});scene.add(model);remoteCars.set(id,{model,name});}
+function addRemote(id,name){if(remoteCars.has(id))return;const model=new THREE.Group();model.add(createCarVisualGroup(0x2d78bd));scene.add(model);remoteCars.set(id,{model,name});}
 function updateRemote(data){addRemote(data.id,data.name);const r=remoteCars.get(data.id);r.model.position.set(data.x,.08,data.z);r.model.rotation.y=data.rotation;}
 function syncRemotePlayers(room){const ids=new Set(room.players.map(p=>p.id));for(const [id,r] of remoteCars){if(!ids.has(id)){scene.remove(r.model);remoteCars.delete(id);}}for(const p of room.players)if(p.id!==socket?.id)addRemote(p.id,p.name);}
 function connectSocket(){if(!serverUrl||!authToken)return;socket?.disconnect();socket=io(serverUrl,{auth:{token:authToken},transports:['polling','websocket'],timeout:8000,reconnection:true});
@@ -302,8 +261,7 @@ let last=performance.now();function animate(now){requestAnimationFrame(animate);
 if(lightsPhase==='red'&&!paused){lightsTimer+=dt;if(lightsTimer>=.82){lightsTimer=0;if(lightsCount<5){startLights[lightsCount].material.color.setHex(0xff1724);lightsCount++;}else{startLights.forEach(l=>l.material.color.setHex(0x260609));lightsPhase='go';lightsTimer=0;greenSignal.material.color.setHex(0x20ff62);greenGlow.intensity=35;}}}else if(lightsPhase==='go'&&!paused){lightsTimer+=dt;if(lightsTimer>=.9){lightsPhase='off';greenSignal.material.color.setHex(0x06230e);greenGlow.intensity=0;started=true;document.querySelector('#session').textContent='CORRIDA · 3 VOLTAS · '+(trackNames[selectedTrack]||'LAS VEGAS');}}if(started&&!paused&&!finished){elapsed+=dt;lapElapsed+=dt;const accel=keys.w||keys.arrowup||throttleTouch,brake=keys.s||keys.arrowdown||brakeTouch,left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;updateRaceAudio(accel,brake,Math.abs(lateral)>7.2);speed=THREE.MathUtils.clamp(speed+(accel?38:0)*dt-(brake?105:0)*dt-(accel?0:5.5)*dt,0,350);const target=THREE.MathUtils.clamp((left?-1:0)+(right?1:0)+mouseSteer,-1,1);steer=THREE.MathUtils.damp(steer,target,5.2,dt);lateral=THREE.MathUtils.clamp(lateral+steer*(speed/3.6)*dt*.72,-13,13);const previous=progress;progress=safeTrackU(progress+(speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const p=trackPoint(progress,lateral),t=sampleTrackTangent(progress);heading=Math.atan2(-t.x,-t.z)+steer*.22;car.position.set(p.x,.08,p.z);car.rotation.y=heading;if(Math.abs(lateral)>8.3){speed=Math.max(45,speed-55*dt);document.querySelector('#session').textContent='FORA DA PISTA · PERDA DE ADERÊNCIA';}if(progress<previous){laps++;bestLap=Math.min(bestLap,lapElapsed);lapElapsed=0;document.querySelector('#lap').textContent=gameMode==='race'?Math.min(laps,TOTAL_LAPS)+'/3':laps+'/∞';if(gameMode==='race'&&laps>=TOTAL_LAPS){finished=true;speed=0;document.querySelector('#session').textContent='BANDEIRADA · '+elapsed.toFixed(2)+'s';if(socket?.connected&&onlineRoom?.status==='racing')socket.emit('race:finish-player',{totalTimeMs:Math.round(elapsed*1000),bestLapMs:Math.round(bestLap*1000)});}}if(socket?.connected&&onlineRoom?.status==='racing')socket.volatile.emit('player:state',{x:p.x,y:.08,z:p.z,rotation:heading,speed});
 for(const ai of aiDrivers){if(ai.finished)continue;ai.speed=THREE.MathUtils.damp(ai.speed,ai.targetSpeed,1.25,dt);const old=ai.progress;ai.progress=safeTrackU(ai.progress+(ai.speed/3.6)*dt/(Math.max(1,Number.isFinite(trackLength)?trackLength:1)*10));const ap=trackPoint(ai.progress,ai.gridOffset);ai.model.position.set(ap.x,.08,ap.z);const at=sampleTrackTangent(ai.progress);ai.model.rotation.y=Math.atan2(-at.x,-at.z);if(ai.progress<old)ai.laps++;if(gameMode==='race'&&ai.laps>=TOTAL_LAPS)ai.finished=true;}
 const shiftUp=[0,58,102,148,194,240,282,320],shiftDown=[0,0,48,88,132,178,222,264];const previousGear=gear;if(speed>shiftUp[gear]&&gear<8)gear++;else if(gear>1&&speed<shiftDown[gear])gear--;if(gear!==previousGear)triggerShiftSound();}
-for(const wheel of wheelMotionVisuals){const ownerSpeed=wheel.owner===car?speed:(aiDrivers.find(a=>a.model===wheel.owner)?.speed||0);wheel.spin+=ownerSpeed*dt*.045;wheel.sprite.material.rotation=wheel.spin+(wheel.front&&wheel.owner===car?steer*.08:0);wheel.sprite.visible=external;wheel.sprite.position.x=wheel.side*1.95+(wheel.front&&wheel.owner===car?steer*.12:0);}
-const playerSprite=car.userData.racingSprite;if(playerSprite)playerSprite.visible=external;cockpit.visible=!external;const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);steering.rotation.z=THREE.MathUtils.damp(steering.rotation.z,-steer*.92,12,dt);steering.rotation.x=.22+Math.abs(steer)*.035;cockpit.position.y=(started&&!paused)?Math.sin(now*.045)*Math.min(.012,.003+speed/42000):0;cockpit.rotation.z=(started&&!paused)?Math.sin(now*.06)*Math.min(.008,.001+speed/50000):0;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
+steerFrontWheels(carVisual,steer);carVisual.visible=external;cockpit.visible=!external;const activeCam=external?externalCam:cockpitCam,wp=activeCam.getWorldPosition(new THREE.Vector3()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion),look=external?car.position.clone().add(new THREE.Vector3(0,.8,0)):wp.clone().addScaledVector(forward,25).add(new THREE.Vector3(0,-.05,0));camera.position.copy(wp);camera.lookAt(look);steering.rotation.z=THREE.MathUtils.damp(steering.rotation.z,-steer*.92,12,dt);steering.rotation.x=.22+Math.abs(steer)*.035;cockpit.position.y=(started&&!paused)?Math.sin(now*.045)*Math.min(.012,.003+speed/42000):0;cockpit.rotation.z=(started&&!paused)?Math.sin(now*.06)*Math.min(.008,.001+speed/50000):0;updateTouchWheel();document.querySelector('#speed').textContent=Math.round(speed);document.querySelector('#gear').textContent=started?gear+'ª':'N';document.querySelector('#clock').textContent=new Date(elapsed*1000).toISOString().slice(14,23);document.querySelector('#cameraLabel').textContent=external?'CÂMERA EXTERNA':'COCKPIT · HALO · VOLANTE';
 displayCtx.fillStyle='#06101c';displayCtx.fillRect(0,0,512,256);displayCtx.fillStyle='#42e6ff';displayCtx.font='bold 86px Arial';displayCtx.fillText(String(Math.round(speed)),24,112);displayCtx.fillStyle='#f4f7ff';displayCtx.font='bold 32px Arial';displayCtx.fillText('KM/H',28,158);displayCtx.fillStyle='#ffcf39';displayCtx.font='bold 58px Arial';displayCtx.fillText((started?gear:'N')+'ª',340,150);displayCtx.fillStyle='#d8e3f0';displayCtx.font='bold 22px Arial';displayCtx.fillText('RPM '+Math.round(950+speed*37+(keys.w||throttleTouch?800:0)),28,215);displayTexture.needsUpdate=true;document.querySelector('.mapLabel').textContent='CIRCUITO '+(trackNames[selectedTrack]||'LAS VEGAS');document.querySelector('#position').textContent=1+aiDrivers.filter(a=>(a.laps+a.progress)>(laps+progress)).length;drawMap();renderer.render(scene,camera);}
 requestAnimationFrame(animate);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
