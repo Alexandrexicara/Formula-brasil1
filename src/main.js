@@ -188,7 +188,7 @@ document.querySelector('#start').onclick=()=>{initRaceAudio();gameMode='practice
 document.querySelector('#raceStart').onclick=startRace;
 const keys={};
 const steerPad=document.querySelector('#steerPad'),steerWheel=document.querySelector('#steerWheel');
-function updateTouchWheel(){steerWheel.style.transform='rotate('+(-mouseSteer*210)+'deg)';}
+function updateTouchWheel(){steerWheel.style.transform='rotate('+(mouseSteer*210)+'deg)';}
 addEventListener('pointermove',e=>{if(!started||paused||external||e.pointerType==='touch')return;const dy=Number(e.movementY)||0;mouseSteer=THREE.MathUtils.clamp(mouseSteer+dy*.012,-1,1);mouseSteerActive=true;updateTouchWheel();},{passive:true});
 addEventListener('blur',()=>{mouseSteer=0;mouseSteerActive=false;updateTouchWheel();});
 steerPad.addEventListener('pointerdown',e=>{e.preventDefault();steerPad.setPointerCapture(e.pointerId);const r=steerPad.getBoundingClientRect();mouseSteer=THREE.MathUtils.clamp((e.clientX-(r.left+r.width/2))/(r.width*.42),-1,1);updateTouchWheel();});
