@@ -10,6 +10,6 @@ A pista envia ao motor uma faixa de asfalto triangular LCTG v1 derivada da curva
 
 ## Apex Formula — rig procedural de veículo
 
-O diretório `src/apex-car/` contém módulos adaptados do repositório [bridge-mind/apex-formula](https://github.com/bridge-mind/apex-formula), copyright © 2026 BridgeMind, licenciados sob MIT. O texto completo da licença está em [`src/apex-car/LICENSE`](src/apex-car/LICENSE).
+Os diretórios `src/apex-car/` e `src/apex-game/` contêm módulos adaptados do repositório [bridge-mind/apex-formula](https://github.com/bridge-mind/apex-formula), copyright © 2026 BridgeMind, licenciados sob MIT. O texto completo da licença acompanha ambos em [`src/apex-car/LICENSE`](src/apex-car/LICENSE) e [`src/apex-game/LICENSE`](src/apex-game/LICENSE). A página principal executa a cópia completa em `src/apex-game/`.
 
 O veículo é gerado por geometria e materiais procedurais; não é um modelo 3D externo/GLB nem uma geração fotorrealista.

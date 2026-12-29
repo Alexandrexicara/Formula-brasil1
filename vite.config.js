@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
-
+import { resolve } from 'node:path';
 export default defineConfig({
-  base: '/',
+  server: { allowedHosts: ['.us5.manus.computer'] },
+  preview: { allowedHosts: ['.us5.manus.computer'] },
   build: {
-    target: 'es2022',
-    sourcemap: false,
-    assetsDir: 'assets'
+    chunkSizeWarningLimit: 4000,
+    rollupOptions: {
+      input: { index: resolve(process.cwd(), 'index.html'), legacy: resolve(process.cwd(), 'legacy.html') },
+    },
   },
-  server: { host: '0.0.0.0' }
 });
