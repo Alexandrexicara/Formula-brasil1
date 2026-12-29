@@ -25,7 +25,7 @@ Socket.IO com autenticação JWT, salas com até 20 pilotos, largada após 30 se
 
 ## Modelo 3D do carro
 
-O renderizador já não usa os sprites 2D antigos. O carro provisório atual é uma malha 3D local; quando o modelo final estiver pronto, coloque o ficheiro GLB em `public/assets/formula-brasil1-f1.glb`. O carregador Three.js normaliza o tamanho e o posicionamento no chão. O GLB deve estar em Y-up, com o nariz do carro apontado para o eixo local -Z. O mesmo asset é carregado para o carro do jogador, os carros de IA e os pilotos remotos; o cockpit e os controlos continuam independentes.
+O renderizador já não usa os sprites 2D antigos. Até o modelo final existir, o jogo usa uma malha 3D provisória com pintura verde, amarela e azul; as imagens em `public/assets/references/` são referências visuais, não modelos 3D. Para ativar um GLB, coloque-o em `public/assets/formula-brasil1-f1.glb` e defina `modelUrl` em `public/assets/formula-brasil1-model.json` para `/assets/formula-brasil1-f1.glb`. Enquanto `modelUrl` estiver como `null`, o jogo mantém o fallback sem solicitar um GLB inexistente. O GLB deve estar em Y-up, com o nariz do carro apontado para o eixo local -Z. O cockpit e os controlos continuam independentes.
 
 ## Controles
 W/↑ acelera; S/↓ freia; A/D ou setas direcionam; C alterna cockpit/externa; Esc pausa.

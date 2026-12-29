@@ -132,7 +132,7 @@ function updateRaceAudio(accelerating,braking,slipping=false){
  if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
 }
 
-const carVisual=createCarVisualGroup(0xc91929,(message)=>console.info(message));
+const carVisual=createCarVisualGroup(0x087f4b);
 function loadFormulaModel(){
  car.add(carVisual);
  aiDrivers.forEach((ai,index)=>{
@@ -140,7 +140,7 @@ function loadFormulaModel(){
   ai.model.add(ai.visual);
  });
  const status=document.querySelector('#loading');if(status)status.style.display='none';
- console.info('Carros 3D preparados; GLB Tripo será usado quando estiver em /assets/formula-brasil1-f1.glb.');
+ console.info('Carros 3D preparados; C alterna entre a câmera cockpit e a externa.');
 }
 let speed=0,steer=0,heading=0,progress=.02,started=false,paused=false,external=false,elapsed=0,gear=1,laps=0,lapElapsed=0,bestLap=Infinity,lateral=0,finished=false,gameMode='practice';
 let mouseSteer=0,throttleTouch=false,brakeTouch=false,mouseSteerActive=false;
